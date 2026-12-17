@@ -144,8 +144,10 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
 <dialog id="bdlg">
 <strong id="btitle"></strong>
 <label for="bname">ชื่อสาขา</label><input id="bname" maxlength="40">
-<div id="berr" class="mut"></div>
-<div class="btns"><button data-close>ยกเลิก</button><button class="pri" id="bsave">บันทึก</button></div>
+<div id="bwarn" style="color:var(--bad);font-weight:700;margin-top:8px"></div>
+<div id="berr" style="color:var(--bad);font-weight:600;margin-top:4px"></div>
+<div id="bdelbox" hidden><label for="bconf" id="bconfl" style="color:var(--bad);font-weight:700"></label><input id="bconf" autocomplete="off"></div>
+<div class="btns"><button class="danger" id="bdel" hidden>ลบสาขานี้</button><button data-close>ยกเลิก</button><button class="pri" id="bsave">บันทึก</button></div>
 </dialog>
 
 <dialog id="sale">
@@ -608,7 +610,33 @@ function switchTo(key){
   try{localStorage.setItem('lpb-current',key)}catch(e){}
   view='stock';cat=-1;period='today';$('q').value='';say('');watchItems();drawBranches();render();
 }
-function openBranch(ren){renaming=ren;$('btitle').textContent=ren?'เปลี่ยนชื่อสาขา':'เพิ่มสาขาใหม่';$('bname').value=ren?SHOP:'';$('berr').textContent='';$('bdlg').showModal()}
+let badd=false,bdelAsk=false;
+function resetBranchDlg(){badd=false;bdelAsk=false;$('bwarn').textContent='';$('berr').textContent='';$('bdelbox').hidden=true;$('bconf').value='';$('bsave').textContent='บันทึก';$('bdel').textContent='ลบสาขานี้';$('bsave').hidden=false}
+function openBranch(ren){renaming=ren;resetBranchDlg();$('btitle').textContent=ren?'เปลี่ยนชื่อสาขา / ลบสาขา':'เพิ่มสาขาใหม่';$('bname').value=ren?SHOP:'';$('bdel').hidden=!ren;$('bname').disabled=false;$('bdlg').showModal()}
+$('bname').oninput=()=>{if(badd){badd=false;$('bwarn').textContent='';$('bsave').textContent='บันทึก'}};
+$('bdel').onclick=async()=>{
+  if(branches.length<2)return $('berr').textContent='ลบไม่ได้ ต้องเหลืออย่างน้อย 1 สาขา';
+  const name=SHOP;
+  if(!bdelAsk){
+    $('berr').textContent='';
+    let n=0;try{n=(await itemsCol().get()).size}catch(e){return $('berr').textContent='นับรายการไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'}
+    bdelAsk=true;$('bsave').hidden=true;$('bname').disabled=true;
+    $('bwarn').textContent='⚠ ลบสาขา «'+name+'» ถาวร พร้อมของทั้งหมด '+n+' รายการ และประวัติขายของสาขานี้ กู้คืนไม่ได้ (ควรกด "สำรองข้อมูล" ก่อน)';
+    $('bdelbox').hidden=false;$('bconfl').textContent='พิมพ์ชื่อสาขาให้ตรงเพื่อยืนยัน: '+name;
+    $('bdel').textContent='ยืนยันลบสาขา';return;
+  }
+  if($('bconf').value.trim()!==name)return $('berr').textContent='ชื่อที่พิมพ์ไม่ตรงกับชื่อสาขา';
+  const key=KEY,btn=$('bdel');btn.disabled=true;
+  try{
+    const q=await itemsCol(key).get();
+    await flush(q.docs.map(d=>['del',itemsCol(key).doc(d.id)]));
+    const next=branches.filter(b=>b.key!==key);
+    saveBranches(next);
+    switchTo(next[0].key);say('ลบสาขา «'+name+'» แล้ว');
+    $('bdlg').close();
+  }catch(e){$('berr').textContent='ลบไม่สำเร็จ ('+(e.code||'error')+') ลองใหม่อีกครั้ง'}
+  btn.disabled=false;
+};
 $('branch').onchange=()=>switchTo($('branch').value);
 $('bnew').onclick=()=>openBranch(false);
 $('bren').onclick=()=>openBranch(true);
@@ -616,6 +644,10 @@ $('bsave').onclick=()=>{
   const name=$('bname').value.trim();
   if(!name)return $('berr').textContent='ใส่ชื่อสาขาก่อน';
   if(branches.some(b=>b.name===name&&!(renaming&&b.key===KEY)))return $('berr').textContent='มีชื่อนี้แล้ว';
+  if(!renaming&&!badd){
+    badd=true;$('bwarn').textContent='⚠ จะเพิ่มสาขาใหม่ชื่อ «'+name+'» ทุกคนจะเห็นสาขานี้ทันที ตรวจชื่อให้ถูกต้อง แล้วกด "ยืนยันเพิ่มสาขา" อีกครั้ง';
+    $('bsave').textContent='ยืนยันเพิ่มสาขา';return;
+  }
   const key=renaming?KEY:'lpb-stock-'+newId();
   if(saveBranches(renaming?branches.map(b=>b.key===KEY?{key,name}:b):[...branches,{key,name}])){switchTo(key);say(renaming?'เปลี่ยนชื่อแล้ว':'เพิ่มสาขาแล้ว')}
   $('bdlg').close();
